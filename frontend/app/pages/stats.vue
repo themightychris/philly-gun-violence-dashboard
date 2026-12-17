@@ -7,7 +7,6 @@ import {
   createDashboardDatasetProvenance,
   createDashboardPageProvenance,
   getDashboardEntityIds,
-  PPD_HOMICIDE_SOURCE_URL,
   PPD_SHOOTING_SOURCE_URL,
 } from "~/utils/structuredData";
 
@@ -79,17 +78,6 @@ const shootingComparison = computed(() => {
   );
 });
 
-const homicideComparison = computed(() => {
-  const snapshot = stats.value;
-  if (!snapshot) return null;
-  return formatSamePointComparison(
-    snapshot.homicides_ytd,
-    snapshot.homicides_previous_ytd,
-    snapshot.homicide_percent_change,
-    snapshot.previous_year,
-  );
-});
-
 function printCountsByYear() {
   if (import.meta.client) window.print();
 }
@@ -103,15 +91,11 @@ const pageTitle = computed(() =>
 const description = computed(() => {
   const snapshot = stats.value;
   if (!snapshot) {
-    return "Current and historical Philadelphia shooting-victim counts and Philadelphia Police Department homicide totals, with source dates and public data links.";
+    return "Current and historical Philadelphia shooting-victim counts, with source dates and public data links.";
   }
 
   const shootingSummary = `In ${snapshot.current_year}, Philadelphia Police Department data report ${formatNumber(snapshot.current_total)} shooting victims through ${formatDate(snapshot.shootings_data_through)} (${formatNumber(snapshot.current_fatal)} fatal and ${formatNumber(snapshot.current_nonfatal)} nonfatal)`;
-  const homicideSummary =
-    snapshot.homicides_ytd === null
-      ? "The citywide homicide total is temporarily unavailable"
-      : `The Philadelphia Police Department reports ${formatNumber(snapshot.homicides_ytd)} total homicides through ${formatDate(snapshot.homicides_data_through)}`;
-  return `${shootingSummary}. ${homicideSummary}.`;
+  return `${shootingSummary}.`;
 });
 
 const structuredData = computed(() => {
@@ -120,7 +104,7 @@ const structuredData = computed(() => {
     {
       "@type": "WebPage",
       "@id": entityIds.statsPage,
-      name: "Philadelphia shooting-victim and homicide statistics",
+      name: "Philadelphia shooting-victim statistics",
       url: canonicalUrl,
       description: description.value,
       ...createDashboardPageProvenance(entityIds),
@@ -137,16 +121,13 @@ const structuredData = computed(() => {
     graph.push({
       "@type": "Dataset",
       "@id": entityIds.statsDataset,
-      name: "Philadelphia shooting-victim and homicide statistics",
+      name: "Philadelphia shooting-victim statistics",
       description:
-        "Annual and year-to-date shooting-victim records and citywide homicide totals from Philadelphia Police Department public data.",
+        "Annual and year-to-date shooting-victim records from Philadelphia Police Department public data.",
       url: canonicalUrl,
       ...createDashboardDatasetProvenance(entityIds),
       spatialCoverage: "Philadelphia, Pennsylvania",
-      temporalCoverage: `${snapshot.minimum_year}-01-01/${[
-        snapshot.shootings_data_through,
-        snapshot.homicides_data_through,
-      ].sort().at(-1)}`,
+      temporalCoverage: `${snapshot.minimum_year}-01-01/${snapshot.shootings_data_through}`,
       measurementTechnique: `${siteUrl}/methodology`,
       variableMeasured: [
         {
@@ -163,22 +144,14 @@ const structuredData = computed(() => {
           "@type": "PropertyValue",
           name: "Nonfatal shooting victims",
         },
-        {
-          "@type": "PropertyValue",
-          name: "Homicides",
-          description:
-            "All citywide homicides reported by the Philadelphia Police Department, whether or not a gun was involved.",
-        },
       ],
       isBasedOn: [
         PPD_SHOOTING_SOURCE_URL,
-        PPD_HOMICIDE_SOURCE_URL,
       ],
-      creditText: `Philadelphia Police Department shooting-victim records through ${formatDate(snapshot.shootings_data_through)} via OpenDataPhilly; Philadelphia Police Department homicide totals through ${formatDate(snapshot.homicides_data_through)}.`,
+      creditText: `Philadelphia Police Department shooting-victim records through ${formatDate(snapshot.shootings_data_through)} via OpenDataPhilly.`,
       keywords: [
         "Philadelphia gun violence",
         "shooting victims",
-        "homicides",
         "public safety data",
       ],
       isAccessibleForFree: true,
@@ -216,11 +189,10 @@ useHead(() => ({
 <template>
   <main id="main-content" class="civic-reference-page" tabindex="-1">
     <header class="grid-container civic-container civic-page-intro">
-      <h1>Philadelphia shooting-victim and homicide statistics</h1>
+      <h1>Philadelphia shooting-victim statistics</h1>
       <p class="usa-intro">
         Current and annual counts from public Philadelphia Police Department
-        (PPD) data. Current-year figures are year to date, and each source has
-        its own reporting date.
+        (PPD) shooting-victim data. Current-year figures are year to date.
       </p>
     </header>
 
@@ -262,32 +234,10 @@ useHead(() => ({
                 {{ shootingComparison }}
               </p>
             </section>
-
-            <section
-              class="civic-current-measure civic-current-measure--homicides"
-              aria-labelledby="current-homicides"
-            >
-              <h3 id="current-homicides" class="civic-stat-label">
-                PPD homicides
-              </h3>
-              <p class="civic-current-through">
-                Through
-                <time :datetime="stats.homicides_data_through">
-                  {{ formatDate(stats.homicides_data_through) }}
-                </time>
-              </p>
-              <p class="civic-stat-total">
-                {{ formatNumber(stats.homicides_ytd) }}
-              </p>
-              <p v-if="homicideComparison" class="civic-current-comparison">
-                {{ homicideComparison }}
-              </p>
-            </section>
           </div>
           <p class="civic-current-context">
-            PPD homicide statistics count all homicides citywide, whether or not
-            a gun was involved. The two measures can overlap, so they should not
-            be added.
+            Homicide totals and court-search results are not open data, so this
+            demonstration does not show them.
           </p>
         </section>
 
@@ -320,9 +270,8 @@ useHead(() => ({
               </button>
             </div>
             <p class="civic-annual-heading__description">
-              Bars show shooting-victim counts. The PPD homicide column lists
-              exact totals. The {{ stats.current_year }} row is year to date,
-              with a separate reporting date for each source.
+              Bars show shooting-victim counts. The {{ stats.current_year }}
+              row is year to date.
             </p>
           </div>
 
@@ -337,15 +286,12 @@ useHead(() => ({
                 class="usa-table usa-table--compact usa-table--borderless civic-table civic-annual-table"
               >
                 <caption class="usa-sr-only">
-                  Philadelphia shooting-victim records and PPD homicide totals
-                  by year. Bars visually encode shooting-victim counts; exact
-                  values are shown for both measures.
+                  Philadelphia shooting-victim records by year.
                 </caption>
                 <thead>
                   <tr>
                     <th scope="col">Year</th>
                     <th scope="col">Shooting victims</th>
-                    <th scope="col">PPD homicides</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -391,22 +337,6 @@ useHead(() => ({
                         </span>
                       </div>
                     </td>
-                    <td class="civic-annual-homicides">
-                      <div class="civic-annual-homicide-measure">
-                        <span class="civic-annual-value">
-                          {{ formatNumber(year.homicides) }}
-                        </span>
-                        <span
-                          v-if="year.year === stats.current_year"
-                          class="civic-annual-current-date civic-annual-current-date--homicides"
-                        >
-                          through
-                          <time :datetime="stats.homicides_data_through">
-                            {{ formatDate(stats.homicides_data_through) }}
-                          </time>
-                        </span>
-                      </div>
-                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -420,49 +350,19 @@ useHead(() => ({
                 >Philadelphia Police Department shooting-victim records</a
                 > via OpenDataPhilly.
               </p>
-              <p class="civic-annual-source">
-                Homicides:
-                <a
-                  href="https://www.phillypolice.com/crime-data/crime-statistics/"
-                  rel="external"
-                >Philadelphia Police Department homicide statistics</a
-                >.
-              </p>
             </div>
           </div>
         </section>
       </template>
 
-      <section
-        v-else
-        class="usa-summary-box civic-summary-box civic-stats-error"
-        aria-labelledby="statistics-unavailable"
-        aria-live="polite"
+      <p
+        v-else-if="status === 'idle' || status === 'pending'"
+        class="civic-stat-note"
+        role="status"
       >
-        <div class="usa-summary-box__body">
-          <h2 id="statistics-unavailable" class="usa-summary-box__heading">
-            Current statistics are temporarily unavailable
-          </h2>
-          <div class="usa-summary-box__text">
-            <p>
-              You can still use the <NuxtLink to="/data">Data</NuxtLink> and
-              <NuxtLink to="/methodology">Methodology</NuxtLink> pages. Missing
-              values are not treated as zero.
-            </p>
-            <button
-              class="usa-button"
-              type="button"
-              :disabled="status === 'pending'"
-              @click="refresh()"
-            >
-              {{ status === "pending" ? "Trying again…" : "Try again" }}
-            </button>
-            <p v-if="statsError" class="civic-stat-note">
-              The statistics service did not respond to this request.
-            </p>
-          </div>
-        </div>
-      </section>
+        Loading the published data…
+      </p>
+      <DataNotPublishedNotice v-else :error="statsError" @retry="refresh()" />
 
       <nav
         class="civic-rule-section civic-stats-section civic-stats-reading-note"

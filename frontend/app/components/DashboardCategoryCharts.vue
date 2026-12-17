@@ -48,20 +48,6 @@ const definitions: ChartDefinition[] = [
     ],
   },
   {
-    title: "Court Search Result",
-    accessor: "has_court_case",
-    className: "court",
-    description:
-      "Yes means the automated Pennsylvania court-portal search returned a result for the PPD incident number. No means a completed search returned an explicit no-results response. Unknown means the incident has not yet been checked or the search was unavailable, incomplete, or inconclusive. New incidents remain Unknown until a later completed court search. This flag does not establish how a record relates to a victim or report a case outcome.",
-    labelWidth: 100,
-    responsiveLabelWidth: 100,
-    categories: [
-      { value: true, label: "Yes" },
-      { value: false, label: "No" },
-      { value: null, label: "Unknown" },
-    ],
-  },
-  {
     title: "Gender",
     accessor: "sex",
     className: "gender",
@@ -145,7 +131,9 @@ function formatPercents(counts: number[], total: number): string[] {
 
 const charts = computed(() =>
   definitions.map((definition) => {
-    const useSummary = props.state === "loading" && Boolean(props.summary);
+    // The counts come from the summary when one is given: the statistics
+    // table while records load, then DuckDB's counts of the filtered records.
+    const useSummary = Boolean(props.summary);
     const values = definition.categories.map((category) => {
       const key =
         category.value === null
@@ -187,9 +175,7 @@ const charts = computed(() =>
 );
 
 const hasChartData = computed(
-  () =>
-    props.rows.length > 0 ||
-    (props.state === "loading" && (props.summary?.total ?? 0) > 0),
+  () => props.rows.length > 0 || (props.summary?.total ?? 0) > 0,
 );
 
 const emptyMessage = computed(() => {

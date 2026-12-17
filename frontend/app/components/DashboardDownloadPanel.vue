@@ -8,7 +8,7 @@ import { track } from "~/utils/analytics";
 
 const props = defineProps<{
   allRows: ShootingRow[];
-  apiBaseUrl: string;
+  dataBaseUrl: string;
   filteredRows: ShootingRow[];
 }>();
 
@@ -154,7 +154,7 @@ async function download(): Promise<void> {
     const { createShootingDownload } = await import("~/utils/shootingDownloads");
     if (id !== preparationId) return;
     const file = await createShootingDownload(
-      props.apiBaseUrl,
+      props.dataBaseUrl,
       props.filteredRows,
       props.allRows,
       {

@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { formatDataNumber } from "~/utils/formatData";
 import {
-  formatPercentChange,
-  sumCompleteAnnualCounts,
-} from "~/utils/formatStats";
-import {
   DEFAULT_MAP_LAYERS,
   parseMapLayersParam,
   type MapLayerId,
@@ -23,13 +19,6 @@ import { track } from "~/utils/analytics";
 interface ShootingContext {
   fatal: number;
   nonfatal: number;
-}
-
-interface HomicideContext {
-  comparison: string | null;
-  count: number;
-  mode: "all" | "current" | "past";
-  year: number;
 }
 
 const route = useRoute();
@@ -90,67 +79,6 @@ const selectedCategorySummary = computed(() => {
   const year = selectedYear.value;
   if (!snapshot || year === undefined) return undefined;
   return snapshot.category_summaries?.find((summary) => summary.year === year);
-});
-
-function comparisonText(current: number, previous: number | null): string | null {
-  if (previous === null || previous === 0) return null;
-  const change = Math.round(100 * (current / previous - 1));
-  return formatPercentChange(change);
-}
-
-const allYearsHomicidesIncomplete = computed(() => {
-  const snapshot = stats.value;
-  return (
-    selectedYear.value === null &&
-    Boolean(snapshot?.years.some(({ homicides }) => homicides === null))
-  );
-});
-
-const homicideContext = computed<HomicideContext | null>(() => {
-  const snapshot = stats.value;
-  const year = selectedYear.value;
-  if (!snapshot || year === undefined) return null;
-
-  if (year === null) {
-    const count = sumCompleteAnnualCounts(
-      snapshot.years.map((item) => item.homicides),
-    );
-    if (count === null) return null;
-    return {
-      comparison: null,
-      count,
-      mode: "all",
-      year: snapshot.minimum_year,
-    };
-  }
-
-  if (year === snapshot.current_year) {
-    if (snapshot.homicides_ytd === null) return null;
-    return {
-      comparison:
-        snapshot.homicide_percent_change === null
-          ? comparisonText(
-              snapshot.homicides_ytd,
-              snapshot.homicides_previous_ytd,
-            )
-          : formatPercentChange(snapshot.homicide_percent_change),
-      count: snapshot.homicides_ytd,
-      mode: "current",
-      year,
-    };
-  }
-
-  const selected = snapshot.years.find((item) => item.year === year);
-  if (selected?.homicides === null || selected?.homicides === undefined) {
-    return null;
-  }
-  const previous = snapshot.years.find((item) => item.year === year - 1);
-  return {
-    comparison: comparisonText(selected.homicides, previous?.homicides ?? null),
-    count: selected.homicides,
-    mode: "past",
-    year,
-  };
 });
 
 const shootingContext = computed<ShootingContext | null>(() => {
@@ -284,56 +212,9 @@ useHead(() => ({
     <header class="civic-legacy-dashboard-header">
       <h1>Mapping Philadelphia’s Gun Violence</h1>
 
-      <p
-        class="civic-legacy-dashboard-header__summary civic-legacy-dashboard-header__summary--homicide"
-        :class="{ 'is-loading': !homicideContext }"
-        aria-live="polite"
-      >
-        <span data-nosnippet>
-          <template v-if="allYearsHomicidesIncomplete">
-            An all-years homicide total is unavailable because one or more annual
-            totals are missing.
-          </template>
-          <template v-else-if="homicideContext?.mode === 'all'">
-            There {{ homicideContext.count === 1 ? "has" : "have" }} been
-            <span class="fatal">
-              {{ formatDataNumber(homicideContext.count) }}
-              {{ homicideContext.count === 1 ? "homicide" : "homicides" }}
-            </span>
-            {{ " " }}<span class="date-color">since {{ homicideContext.year }}</span>.
-          </template>
-          <template v-else-if="homicideContext?.mode === 'past'">
-            In total, there {{ homicideContext.count === 1 ? "was" : "were" }}
-            <span class="fatal">
-              {{ formatDataNumber(homicideContext.count) }}
-              {{ homicideContext.count === 1 ? "homicide" : "homicides" }}
-            </span>
-            in
-            <span class="date-color">
-              {{ homicideContext.year }}{{ homicideContext.comparison ? "," : "" }}
-            </span>
-            <template v-if="homicideContext.comparison">
-              {{ " " }}{{ homicideContext.comparison }} from
-              {{ homicideContext.year - 1 }}
-            </template>.
-          </template>
-          <template v-else-if="homicideContext">
-            There {{ homicideContext.count === 1 ? "has" : "have" }} been
-            <span class="fatal">
-              {{ formatDataNumber(homicideContext.count) }}
-              {{ homicideContext.count === 1 ? "homicide" : "homicides" }}
-            </span>
-            in
-            <span class="date-color">
-              {{ homicideContext.year }}{{ homicideContext.comparison ? "," : "" }}
-            </span>
-            <template v-if="homicideContext.comparison">
-              {{ " " }}{{ homicideContext.comparison }} from
-              {{ homicideContext.year - 1 }}
-            </template>.
-          </template>
-          <template v-else>Homicide totals are temporarily unavailable.</template>
-        </span>
+      <p class="civic-legacy-dashboard-header__summary civic-demo-gap-note">
+        Homicide totals and court-search results are not open data, so this
+        demonstration does not show them.
       </p>
 
       <p
@@ -402,17 +283,14 @@ useHead(() => ({
           class="civic-legacy-map-explorer civic-legacy-map-explorer--fallback"
         >
           <div class="civic-legacy-map-view">
-            <div class="civic-legacy-explorer-state" role="status">
-              <strong>Interactive records are temporarily unavailable.</strong>
-              <button
-                class="usa-button usa-button--outline"
-                type="button"
-                :disabled="status === 'pending'"
-                @click="refresh()"
-              >
-                {{ status === "pending" ? "Trying again…" : "Try again" }}
-              </button>
+            <div
+              v-if="status === 'idle' || status === 'pending'"
+              class="civic-legacy-explorer-state"
+              role="status"
+            >
+              <strong>Loading the published data…</strong>
             </div>
+            <DataNotPublishedNotice v-else :error="statsError" @retry="refresh()" />
           </div>
           <aside
             id="filters"

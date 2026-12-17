@@ -27,15 +27,6 @@ export interface ShootingRow {
   zip_code?: unknown;
 }
 
-interface YearMeta {
-  rows: number;
-  rows_url: string;
-}
-
-interface ShootingsMeta {
-  years_meta: Record<string, YearMeta>;
-}
-
 export interface ShootingPointProperties {
   age: number | null;
   date: string | null;
@@ -60,8 +51,6 @@ export interface ShootingRecordResult {
   recordCount: number;
   rows: ShootingRow[];
 }
-
-type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
 function isShootingRow(value: unknown): value is ShootingRow {
   if (!value || typeof value !== "object") return false;
@@ -197,113 +186,20 @@ export function summarizeShootingRecords(
   };
 }
 
-function readMeta(value: unknown): ShootingsMeta {
-  if (!value || typeof value !== "object") {
-    throw new Error("Invalid shooting metadata.");
-  }
-  const meta = value as Record<string, unknown>;
-  if (
-    !meta.years_meta ||
-    typeof meta.years_meta !== "object"
-  ) {
-    throw new Error("Invalid shooting metadata.");
-  }
-  return meta as unknown as ShootingsMeta;
-}
-
-function readYearMeta(meta: ShootingsMeta, year: number): YearMeta {
-  const value = meta.years_meta[String(year)] as unknown;
-  if (!value || typeof value !== "object") {
-    throw new Error(`Shooting records are not available for ${year}.`);
-  }
-  const yearMeta = value as Record<string, unknown>;
-  if (
-    typeof yearMeta.rows !== "number" ||
-    !Number.isInteger(yearMeta.rows) ||
-    yearMeta.rows < 0 ||
-    typeof yearMeta.rows_url !== "string" ||
-    !yearMeta.rows_url.startsWith("/")
-  ) {
-    throw new Error(`Invalid shooting metadata for ${year}.`);
-  }
-  return yearMeta as unknown as YearMeta;
-}
-
-function apiUrl(apiBaseUrl: string, path: string): string {
-  const base = new URL(apiBaseUrl.endsWith("/") ? apiBaseUrl : `${apiBaseUrl}/`);
-  const url = new URL(path.replace(/^\/+/, ""), base);
-  if (url.origin !== base.origin) {
-    throw new Error("Invalid shooting data URL.");
-  }
-  return url.toString();
-}
-
+/**
+ * Every record of a year (or of all years, for null), read with DuckDB-WASM
+ * from the published philly_gun_violence_dashboard_shootings table. Its rows
+ * have the same fields as the original API's NDJSON rows.
+ */
 export async function loadShootingRecords(
-  apiBaseUrl: string,
+  dataBaseUrl: string,
   year: number | null,
-  options: { fetcher?: Fetcher; signal?: AbortSignal } = {},
+  _options: { fetcher?: unknown; signal?: AbortSignal } = {},
 ): Promise<ShootingRecordResult> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
-  const request = async (url: string, accept: string) => {
-    const response = await fetcher(url, {
-      headers: { Accept: accept },
-      signal: options.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`Shooting data request failed with ${response.status}.`);
-    }
-    return response;
-  };
-
-  const loadOnce = async (): Promise<ShootingRecordResult | null> => {
-    const metaResponse = await request(
-      apiUrl(apiBaseUrl, "/shootings/meta"),
-      "application/json",
-    );
-    const meta = readMeta(await metaResponse.json());
-    const years =
-      year === null
-        ? Object.keys(meta.years_meta)
-            .map(Number)
-            .filter(Number.isInteger)
-            .sort((left, right) => right - left)
-        : [year];
-    if (years.length === 0) throw new Error("No shooting records are available.");
-
-    const responses = await Promise.all(
-      years.map(async (dataYear) => {
-        const yearMeta = readYearMeta(meta, dataYear);
-        const response = await fetcher(apiUrl(apiBaseUrl, yearMeta.rows_url), {
-          headers: { Accept: "application/x-ndjson" },
-          signal: options.signal,
-        });
-        return { dataYear, response, yearMeta };
-      }),
-    );
-
-    // The API keeps only its current version. Refresh the manifest once if it
-    // changed between the manifest and any versioned rows request.
-    if (responses.some(({ response }) => response.status === 404)) return null;
-
-    const rows: ShootingRow[] = [];
-    for (const { dataYear, response, yearMeta } of responses) {
-      if (!response.ok) {
-        throw new Error(`Shooting data request failed with ${response.status}.`);
-      }
-      const yearRows = parseShootingRows(await response.text());
-      if (yearRows.length !== yearMeta.rows) {
-        throw new Error(`Incomplete shooting records for ${dataYear}.`);
-      }
-      rows.push(...yearRows);
-    }
-    return summarizeShootingRecords(rows);
-  };
-
-  const first = await loadOnce();
-  if (first) return first;
-  const second = await loadOnce();
-  if (second) return second;
-  throw new Error(
-    `Shooting records changed while loading ${year ?? "all years"}.`,
-  );
+  const { loadYearRows } = await import("./shootingsDb");
+  const rows = await loadYearRows(dataBaseUrl, year);
+  if (rows.length === 0) {
+    throw new Error(`No shooting records are available for ${year ?? "all years"}.`);
+  }
+  return summarizeShootingRecords(rows);
 }

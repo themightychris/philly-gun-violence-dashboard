@@ -18,8 +18,9 @@ import {
   ref,
   watch,
 } from "vue";
-import mapStyle from "../assets/basemap-style.json";
 import { enhanceBasemapLabels } from "../utils/basemapLabels";
+
+const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 import type { AddressResult } from "~/utils/geocoding";
 import {
   AGGREGATE_ZERO_COLOR,
@@ -36,7 +37,7 @@ import {
 import {
   boundaryOverlayConfig,
   CITY_LIMITS_DATASET,
-  fetchOverlayFeatureCollection,
+  fetchBoundaryCollection,
   fetchStreetHotSpots,
   joinBoundaryCounts,
   type BoundaryOverlayConfig,
@@ -54,7 +55,7 @@ import {
 } from "~/utils/shootingRecords";
 
 const props = defineProps<{
-  apiBaseUrl: string;
+  dataBaseUrl: string;
   boundaryOpacity: number;
   fatalOnly: boolean;
   initialView: MapView;
@@ -781,14 +782,6 @@ function pointPopupContent(record: ShootingPointProperties): HTMLElement {
 
   addSection("Case Information");
   addRow("DC Number", record.dcKey);
-  addRow(
-    "Court search result",
-    record.hasCourtCase === null
-      ? "Unknown"
-      : record.hasCourtCase
-        ? "Yes"
-        : "No",
-  );
   return root;
 }
 
@@ -800,9 +793,9 @@ async function installCityBoundary(
   const controller = new AbortController();
   cityController = controller;
   try {
-    const data = await fetchOverlayFeatureCollection(
-      props.apiBaseUrl,
-      `/boundaries/${CITY_LIMITS_DATASET}`,
+    const data = await fetchBoundaryCollection(
+      props.dataBaseUrl,
+      CITY_LIMITS_DATASET,
       { signal: controller.signal },
     );
     if (
@@ -878,9 +871,9 @@ async function syncBoundaryOverlay(): Promise<void> {
     if (cachedBoundary?.id === config.id) {
       raw = cachedBoundary.data;
     } else {
-      raw = await fetchOverlayFeatureCollection(
-        props.apiBaseUrl,
-        `/boundaries/${config.dataset}`,
+      raw = await fetchBoundaryCollection(
+        props.dataBaseUrl,
+        config.dataset,
         { signal: controller.signal },
       );
       cachedBoundary = { id: config.id, data: raw };
@@ -991,7 +984,7 @@ async function syncStreetHotSpots(): Promise<void> {
   streetController = controller;
   try {
     const counted = await fetchStreetHotSpots(
-      props.apiBaseUrl,
+      props.dataBaseUrl,
       props.records.rows,
       { signal: controller.signal },
     );
@@ -1154,7 +1147,9 @@ async function initializeMap(currentLoadId: number): Promise<void> {
 
     const instance = new MapLibre({
       container: mapContainer.value,
-      style: mapStyle as StyleSpecification,
+      // A keyless public basemap (OpenFreeMap); the original's basemap needed
+      // a private API key.
+      style: BASEMAP_STYLE_URL,
       center: props.initialView.center,
       zoom: props.initialView.zoom,
       minZoom: MAP_MIN_ZOOM,

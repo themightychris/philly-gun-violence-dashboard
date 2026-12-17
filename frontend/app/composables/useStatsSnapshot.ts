@@ -1,44 +1,34 @@
-export interface YearStats {
-  year: number;
-  victims: number;
-  homicides: number | null;
-}
+import {
+  DASHBOARD_TABLES,
+  dataUrl,
+  readParquetObjects,
+  resolveDataBaseUrl,
+} from "~/utils/lake";
 
-export interface CategorySummary {
-  age: Record<string, number>;
-  court: Record<string, number>;
-  gender: Record<string, number>;
-  outcome: Record<string, number>;
-  race: Record<string, number>;
-  total: number;
-  year: number | null;
-}
+import type { StatsSnapshot } from "~/types/stats";
 
-export interface StatsSnapshot {
-  shootings_data_through: string;
-  homicides_data_through: string;
-  current_year: number;
-  previous_year: number;
-  minimum_year: number;
-  total_victims_all_years: number;
-  current_total: number;
-  current_fatal: number;
-  current_nonfatal: number;
-  shootings_previous_ytd: number | null;
-  shooting_percent_change: number | null;
-  homicides_ytd: number | null;
-  homicides_previous_ytd: number | null;
-  homicide_percent_change: number | null;
-  peak: YearStats;
-  years: YearStats[];
-  category_summaries: CategorySummary[];
-}
+export type { CategorySummary, StatsSnapshot, YearStats } from "~/types/stats";
 
+/**
+ * The statistics snapshot: the one row of the published
+ * philly_gun_violence_dashboard_stats table, which has the same fields and
+ * nesting as the original API's /stats.json. It is read in the browser with
+ * hyparquet, so the page paints without waiting for DuckDB.
+ */
 export function useStatsSnapshot() {
-  const config = useRuntimeConfig();
-  const apiBaseUrl = String(config.public.apiBaseUrl).replace(/\/$/, "");
-
-  return useAsyncData("stats-snapshot", () =>
-    $fetch<StatsSnapshot>(`${apiBaseUrl}/stats.json`, { timeout: 5_000 }),
+  const configured = String(useRuntimeConfig().public.dataBaseUrl);
+  return useAsyncData(
+    "stats-snapshot",
+    async () => {
+      // Resolved when the request runs in the browser, not while the page is
+      // being set up, so a ?data= override on the first visit applies.
+      const base = resolveDataBaseUrl(configured);
+      const [row] = await readParquetObjects<StatsSnapshot>(
+        dataUrl(base, DASHBOARD_TABLES.stats),
+      );
+      if (!row) throw new Error("The statistics table is empty.");
+      return row;
+    },
+    { server: false },
   );
 }

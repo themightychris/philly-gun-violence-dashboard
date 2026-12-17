@@ -18,6 +18,12 @@ export type ToggleableMapLayerId = (typeof TOGGLEABLE_MAP_LAYERS)[number];
 export type BoundaryMapLayerId = (typeof BOUNDARY_MAP_LAYERS)[number];
 export type MapLayerId = ToggleableMapLayerId | BoundaryMapLayerId;
 
+// Street-block hot spots need each record matched to a street block, which the
+// published data does not carry; this static build does not offer the layer.
+export const UNAVAILABLE_MAP_LAYERS: readonly MapLayerId[] = [
+  "hot-spots-by-street-block",
+];
+
 export const DEFAULT_MAP_LAYERS: ToggleableMapLayerId[] = ["point-locations"];
 
 const LAYER_ORDER: MapLayerId[] = [
@@ -61,7 +67,10 @@ export function parseMapLayersParam(value: unknown): MapLayerId[] {
     return [...DEFAULT_MAP_LAYERS];
   }
 
-  return LAYER_ORDER.filter((layer) => requested.includes(layer));
+  const layers = LAYER_ORDER.filter(
+    (layer) => requested.includes(layer) && !UNAVAILABLE_MAP_LAYERS.includes(layer),
+  );
+  return layers.length > 0 ? layers : [...DEFAULT_MAP_LAYERS];
 }
 
 export function formatMapLayersParam(layers: readonly MapLayerId[]): string {

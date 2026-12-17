@@ -3,7 +3,7 @@ import type { Feature, FeatureCollection, Geometry, Point } from "geojson";
 import type { BoundaryMapLayerId } from "./mapLayers";
 import {
   boundaryOverlayConfig,
-  fetchOverlayFeatureCollection,
+  fetchBoundaryCollection,
   joinBoundaryCounts,
 } from "./mapOverlays";
 import type { ShootingRow } from "./shootingRecords";
@@ -140,7 +140,7 @@ export function recordsToCsv(records: Array<Record<string, unknown>>): string {
 }
 
 export async function createShootingDownload(
-  apiBaseUrl: string,
+  dataBaseUrl: string,
   filteredRows: ShootingRow[],
   allRows: ShootingRow[],
   options: ShootingDownloadOptions,
@@ -161,9 +161,9 @@ export async function createShootingDownload(
       };
     }
 
-    const boundary = await fetchOverlayFeatureCollection(
-      apiBaseUrl,
-      `/boundaries/${config.dataset}`,
+    const boundary = await fetchBoundaryCollection(
+      dataBaseUrl,
+      config.dataset,
       request,
     );
     const joined = joinBoundaryCounts(boundary, rows, config);

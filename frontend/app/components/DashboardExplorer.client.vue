@@ -5,6 +5,7 @@ import {
   onMounted,
   ref,
   shallowRef,
+  watch,
 } from "vue";
 
 import CivicRangeField from "../../layers/civic-ui/app/components/CivicRangeField.vue";
@@ -18,8 +19,6 @@ import DashboardFilterPanel from "./DashboardFilterPanel.vue";
 import DashboardPointMap from "./DashboardPointMap.client.vue";
 import DashboardRangeFilter from "./DashboardRangeFilter.vue";
 import type { CategorySummary } from "~/composables/useStatsSnapshot";
-import { formatDataDate } from "~/utils/formatData";
-import { getCompleteCourtCoverage } from "~/utils/courtCoverage";
 import type { AddressResult } from "~/utils/geocoding";
 import {
   DEFAULT_MAP_LAYERS,
@@ -34,17 +33,18 @@ import { BOUNDARY_OVERLAYS } from "~/utils/mapOverlays";
 import type { MapView } from "~/utils/mapView";
 import {
   createShootingFilterState,
-  filterShootingRows,
   hasActiveShootingFilters,
   RACE_VALUES,
   SEX_VALUES,
-  shootingHistogram,
   WEEKDAY_VALUES,
   type NumericRange,
   type ShootingCategoryDimension,
   type ShootingFilterState,
+  type ShootingHistogramBin,
   type ShootingRangeDimension,
 } from "~/utils/shootingFilters";
+import { DataNotPublishedError } from "~/utils/lake";
+import type { ShootingRow } from "~/utils/shootingRecords";
 import {
   loadShootingRecords,
   summarizeShootingRecords,
@@ -61,19 +61,6 @@ const props = defineProps<{
 
 const route = useRoute();
 const router = useRouter();
-const { data: datasetMeta } = useDatasetMeta();
-
-const courtCoverageNote = computed(() => {
-  const coverage = getCompleteCourtCoverage(datasetMeta.value?.courts);
-  if (!coverage) return undefined;
-  const candidateCount = coverage.candidateCount.toLocaleString("en-US");
-  if (coverage.unknownResultCount === 0) {
-    return `The last published full run was processed ${formatDataDate(coverage.processedAt)}; all ${candidateCount} full-run inputs produced conclusive search results.`;
-  }
-  const unknownCount = coverage.unknownResultCount.toLocaleString("en-US");
-  return `The last published full run was processed ${formatDataDate(coverage.processedAt)}. All ${candidateCount} full-run inputs produced terminal records; ${unknownCount} could not be conclusively searched.`;
-});
-
 const sexItems = [
   { label: "Male", value: SEX_VALUES[0] },
   { label: "Female", value: SEX_VALUES[1] },
@@ -97,19 +84,42 @@ const weekdayItems = [
 const mapLayerItems = [
   { label: "Point locations", value: "point-locations" },
   { label: "Heat map", value: "heat-map" },
-  {
-    label: "Hot spots by street block",
-    value: "hot-spots-by-street-block",
-  },
 ];
-const boundaryLayerOptions = BOUNDARY_OVERLAYS.map(({ id, label }) => ({
-  label,
-  value: id,
-}));
+// An overlay is offered only when the published shootings table fills its
+// column and its boundary file is published, so it appears by itself once the
+// pipeline publishes both.
+const availableOverlays = shallowRef<Set<string>>(new Set());
+const boundaryLayerOptions = computed(() =>
+  BOUNDARY_OVERLAYS.filter(({ id }) => availableOverlays.value.has(id)).map(
+    ({ id, label }) => ({ label, value: id }),
+  ),
+);
 
-const { apiBaseUrl: configuredApiBaseUrl } = useRuntimeConfig().public;
-const apiBaseUrl = String(configuredApiBaseUrl).replace(/\/$/, "");
+async function checkOverlays(): Promise<void> {
+  try {
+    const db = await import("~/utils/shootingsDb");
+    const { boundaryIsPublished } = await import("~/utils/mapOverlays");
+    const filled = await db.loadFilledColumns(
+      dataBaseUrl,
+      BOUNDARY_OVERLAYS.map((overlay) => String(overlay.column)),
+    );
+    const checks = await Promise.all(
+      BOUNDARY_OVERLAYS.map(async (overlay) =>
+        filled.has(String(overlay.column)) &&
+        (await boundaryIsPublished(dataBaseUrl, overlay.dataset))
+          ? overlay.id
+          : null,
+      ),
+    );
+    availableOverlays.value = new Set(checks.filter((id) => id !== null));
+  } catch {
+    availableOverlays.value = new Set();
+  }
+}
+
+const dataBaseUrl = useDataBaseUrl();
 const state = ref<"loading" | "ready" | "error">("loading");
+const notPublished = ref(false);
 const records = shallowRef<ShootingRecordResult | null>(null);
 const defaults = shallowRef<ShootingFilterState | null>(null);
 const filters = ref<ShootingFilterState | null>(null);
@@ -130,10 +140,15 @@ const selectedToggleableLayers = computed(() => {
   return boundaryLayer.value ? savedToggleableLayers.value : selected;
 });
 
-const filteredRows = computed(() => {
-  if (!records.value || !filters.value) return [];
-  return filterShootingRows(records.value.rows, filters.value);
-});
+// Filtering, histograms and category counts run as SQL in DuckDB-WASM
+// (utils/shootingsDb.ts) whenever a filter changes.
+const filteredRows = shallowRef<ShootingRow[]>([]);
+const liveSummary = shallowRef<CategorySummary | undefined>(undefined);
+const timeHistogram = shallowRef<ShootingHistogramBin[]>([]);
+const dateHistogram = shallowRef<ShootingHistogramBin[]>([]);
+const ageHistogram = shallowRef<ShootingHistogramBin[]>([]);
+let queryId = 0;
+let queryTimer: ReturnType<typeof setTimeout> | null = null;
 
 const filteredRecords = computed(() =>
   summarizeShootingRecords(filteredRows.value),
@@ -150,14 +165,52 @@ const filtersActive = computed(() =>
     : false,
 );
 
-function histogram(dimension: ShootingRangeDimension) {
-  if (!records.value || !filters.value) return [];
-  return shootingHistogram(records.value.rows, filters.value, dimension);
+function dateDomain(): [number, number] | null {
+  const dates = (records.value?.rows ?? []).flatMap((row) =>
+    typeof row.dateInMs === "number" && Number.isFinite(row.dateInMs)
+      ? [row.dateInMs]
+      : [],
+  );
+  return dates.length > 0 ? [Math.min(...dates), Math.max(...dates)] : null;
 }
 
-const timeHistogram = computed(() => histogram("timeInMs"));
-const dateHistogram = computed(() => histogram("dateInMs"));
-const ageHistogram = computed(() => histogram("age"));
+async function runQueries(): Promise<void> {
+  const current = filters.value;
+  if (!current || !records.value) return;
+  const id = ++queryId;
+  const db = await import("~/utils/shootingsDb");
+  const domain = dateDomain();
+  const year = props.year;
+  try {
+    const [rows, summary, time, date, age] = await Promise.all([
+      db.loadFilteredRows(dataBaseUrl, year, current),
+      db.loadCategorySummary(dataBaseUrl, year, current),
+      db.loadHistogram(dataBaseUrl, year, current, "timeInMs", domain),
+      db.loadHistogram(dataBaseUrl, year, current, "dateInMs", domain),
+      db.loadHistogram(dataBaseUrl, year, current, "age", domain),
+    ]);
+    if (id !== queryId) return;
+    filteredRows.value = rows;
+    liveSummary.value = summary;
+    timeHistogram.value = time;
+    dateHistogram.value = date;
+    ageHistogram.value = age;
+  } catch {
+    if (id === queryId) state.value = "error";
+  }
+}
+
+watch(
+  filters,
+  () => {
+    if (queryTimer) clearTimeout(queryTimer);
+    queryTimer = setTimeout(() => {
+      queryTimer = null;
+      void runQueries();
+    }, 60);
+  },
+  { deep: true },
+);
 
 function cloneFilters(value: ShootingFilterState): ShootingFilterState {
   return {
@@ -200,41 +253,26 @@ async function load(): Promise<void> {
   const currentLoadId = ++loadId;
   cancelRequest();
   state.value = "loading";
+  notPublished.value = false;
   records.value = null;
   defaults.value = null;
   filters.value = null;
 
-  const controller = new AbortController();
-  requestController = controller;
-  let timedOut = false;
-  requestTimer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, props.year === null ? 30_000 : 15_000);
-
   try {
-    const loaded = await loadShootingRecords(apiBaseUrl, props.year, {
-      signal: controller.signal,
-    });
-    if (currentLoadId !== loadId || timedOut) return;
+    const loaded = await loadShootingRecords(dataBaseUrl, props.year);
+    if (currentLoadId !== loadId) return;
 
     const initialFilters = createShootingFilterState(loaded.rows);
     records.value = loaded;
+    filteredRows.value = loaded.rows;
     defaults.value = initialFilters;
     filters.value = cloneFilters(initialFilters);
     state.value = "ready";
+    void checkOverlays();
   } catch (error) {
-    if (
-      currentLoadId === loadId &&
-      (timedOut || (error as { name?: string } | null)?.name !== "AbortError")
-    ) {
-      state.value = "error";
-    }
-  } finally {
     if (currentLoadId === loadId) {
-      if (requestTimer) clearTimeout(requestTimer);
-      requestTimer = null;
-      requestController = null;
+      notPublished.value = error instanceof DataNotPublishedError;
+      state.value = "error";
     }
   }
 }
@@ -269,15 +307,12 @@ function updateExcludeUnknownAge(value: boolean): void {
   filters.value = { ...filters.value, excludeUnknownAge: value };
 }
 
-function updateBooleanFilter(
-  filter: "fatalOnly" | "hasCourtCase",
-  event: Event,
-): void {
+function updateBooleanFilter(filter: "fatalOnly", event: Event): void {
   if (!filters.value) return;
   const enabled = (event.target as HTMLInputElement).checked;
   track("filter_toggled", {
     enabled,
-    filter: filter === "fatalOnly" ? "fatal" : "has_court_case",
+    filter: "fatal",
     type: "switch",
   });
   filters.value = {
@@ -419,6 +454,8 @@ onMounted(load);
 
 onBeforeUnmount(() => {
   loadId += 1;
+  queryId += 1;
+  if (queryTimer) clearTimeout(queryTimer);
   cancelRequest();
   if (searchTimer) clearTimeout(searchTimer);
 });
@@ -437,7 +474,10 @@ onBeforeUnmount(() => {
       role="status"
       aria-live="polite"
     >
-      <strong>Detailed records are temporarily unavailable.</strong>
+      <strong v-if="notPublished">
+        The detailed records are not published at the data address yet.
+      </strong>
+      <strong v-else>Detailed records are temporarily unavailable.</strong>
       <button class="usa-button" type="button" @click="load">Try again</button>
     </div>
 
@@ -448,7 +488,7 @@ onBeforeUnmount(() => {
       >
         <div class="civic-legacy-map-view">
           <DashboardPointMap
-            :api-base-url="apiBaseUrl"
+            :data-base-url="dataBaseUrl"
             :boundary-opacity="boundaryOpacity"
             :fatal-only="filters.fatalOnly"
             :initial-view="initialView"
@@ -497,7 +537,7 @@ onBeforeUnmount(() => {
             <div class="civic-legacy-sidebar__actions">
               <DashboardDownloadPanel
                 :all-rows="records.rows"
-                :api-base-url="apiBaseUrl"
+                :data-base-url="dataBaseUrl"
                 :filtered-rows="filteredRows"
               />
               <button
@@ -582,18 +622,6 @@ onBeforeUnmount(() => {
                   />
                   <label class="usa-checkbox__label" for="dashboard-fatal-filter">
                     Fatal shootings only
-                  </label>
-                </div>
-                <div class="usa-checkbox">
-                  <input
-                    id="dashboard-court-filter"
-                    class="usa-checkbox__input"
-                    type="checkbox"
-                    :checked="filters.hasCourtCase"
-                    @change="updateBooleanFilter('hasCourtCase', $event)"
-                  />
-                  <label class="usa-checkbox__label" for="dashboard-court-filter">
-                    Court search returned a result
                   </label>
                 </div>
               </div>
@@ -712,10 +740,9 @@ onBeforeUnmount(() => {
     </template>
 
     <DashboardCategoryCharts
-      :court-coverage-note="courtCoverageNote"
       :rows="filteredRows"
       :state="state"
-      :summary="initialCategorySummary"
+      :summary="liveSummary ?? initialCategorySummary"
     />
   </div>
 </template>

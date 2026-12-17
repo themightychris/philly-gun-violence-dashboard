@@ -6,6 +6,7 @@ import type {
 } from "geojson";
 
 import type { BoundaryMapLayerId } from "./mapLayers";
+import { dataUrl, readParquetObjects } from "./lake";
 import type { ShootingRow } from "./shootingRecords";
 
 export interface BoundaryOverlayConfig {
@@ -94,22 +95,95 @@ export interface CountedFeatureCollection extends FeatureCollection<
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 
-function apiUrl(apiBaseUrl: string, path: string): string {
-  const base = new URL(apiBaseUrl.endsWith("/") ? apiBaseUrl : `${apiBaseUrl}/`);
-  const url = new URL(path.replace(/^\/+/, ""), base);
-  if (url.origin !== base.origin) throw new Error("Invalid overlay data URL.");
-  return url.toString();
+// Where each overlay's shapes are published in the data lake (GeoParquet), and
+// how the area's name is read from that table so it matches the shootings
+// table's column. The original read these from its own API as GeoJSON.
+const LAKE_BOUNDARIES: Record<
+  string,
+  { path: string; name: (row: Record<string, unknown>) => string | null }
+> = {
+  city_limits: { path: "boundaries/city_limits/city_limits.parquet", name: () => null },
+  police_districts: {
+    path: "boundaries/police_districts/police_districts.parquet",
+    name: (row) => integerText(row.dist_numc),
+  },
+  council_districts: {
+    path: "boundaries/council_districts_2024/council_districts_2024.parquet",
+    name: (row) => integerText(row.district_num),
+  },
+  zip_codes: { path: "boundaries/zip_codes/zip_codes.parquet", name: (row) => text(row.code) },
+  neighborhoods: {
+    path: "boundaries/neighborhoods/neighborhoods.parquet",
+    name: (row) => text(row.neighborhood),
+  },
+  pa_house_districts: {
+    path: "boundaries/pa_house_districts_2022/pa_house_districts_2022.parquet",
+    name: (row) => integerText(row.district),
+  },
+  pa_senate_districts: {
+    path: "boundaries/pa_senate_districts_2022/pa_senate_districts_2022.parquet",
+    name: (row) => integerText(row.district),
+  },
+  school_catchments: {
+    path: "boundaries/school_catchments_elementary/school_catchments_elementary.parquet",
+    name: (row) => text(row.es_name),
+  },
+};
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function readFeatureCollection(value: unknown): FeatureCollection<Geometry> {
-  if (!value || typeof value !== "object") {
-    throw new Error("Invalid map overlay data.");
+function integerText(value: unknown): string | null {
+  const number = Number(value);
+  return value !== null && value !== "" && Number.isFinite(number)
+    ? String(Math.trunc(number))
+    : null;
+}
+
+/** Whether a boundary set's file is published at the data address. */
+export async function boundaryIsPublished(
+  dataBaseUrl: string,
+  dataset: string,
+): Promise<boolean> {
+  const source = LAKE_BOUNDARIES[dataset];
+  if (!source) return false;
+  try {
+    const response = await fetch(dataUrl(dataBaseUrl, source.path), { method: "HEAD" });
+    return response.ok;
+  } catch {
+    return false;
   }
-  const collection = value as Record<string, unknown>;
-  if (collection.type !== "FeatureCollection" || !Array.isArray(collection.features)) {
-    throw new Error("Invalid map overlay data.");
-  }
-  return collection as unknown as FeatureCollection<Geometry>;
+}
+
+/**
+ * One boundary set as GeoJSON, read from its published GeoParquet file. Each
+ * feature carries the area's name under the overlay's geoid property.
+ */
+export async function fetchBoundaryCollection(
+  dataBaseUrl: string,
+  dataset: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<FeatureCollection<Geometry>> {
+  const source = LAKE_BOUNDARIES[dataset];
+  if (!source) throw new Error(`Unknown boundary dataset: ${dataset}.`);
+  const geoid =
+    BOUNDARY_OVERLAYS.find((overlay) => overlay.dataset === dataset)?.geoid ?? "name";
+  const rows = await readParquetObjects(dataUrl(dataBaseUrl, source.path), options);
+  return {
+    type: "FeatureCollection",
+    features: rows.flatMap((row) =>
+      row.geometry
+        ? [
+            {
+              type: "Feature" as const,
+              geometry: row.geometry as Geometry,
+              properties: { [geoid]: source.name(row) },
+            },
+          ]
+        : [],
+    ),
+  };
 }
 
 export function boundaryOverlayConfig(
@@ -118,22 +192,6 @@ export function boundaryOverlayConfig(
   const config = BOUNDARY_OVERLAYS.find((item) => item.id === id);
   if (!config) throw new Error(`Unknown boundary overlay: ${id}.`);
   return config;
-}
-
-export async function fetchOverlayFeatureCollection(
-  apiBaseUrl: string,
-  path: string,
-  options: { fetcher?: Fetcher; signal?: AbortSignal } = {},
-): Promise<FeatureCollection<Geometry>> {
-  const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
-  const response = await fetcher(apiUrl(apiBaseUrl, path), {
-    headers: { Accept: "application/geo+json, application/json" },
-    signal: options.signal,
-  });
-  if (!response.ok) {
-    throw new Error(`Map overlay request failed with ${response.status}.`);
-  }
-  return readFeatureCollection(await response.json());
 }
 
 interface Counts {
@@ -222,42 +280,9 @@ export function joinStreetCounts(
 }
 
 export async function fetchStreetHotSpots(
-  apiBaseUrl: string,
-  rows: ShootingRow[],
-  options: { fetcher?: Fetcher; signal?: AbortSignal } = {},
+  _dataBaseUrl: string,
+  _rows: ShootingRow[],
+  _options: { fetcher?: Fetcher; signal?: AbortSignal } = {},
 ): Promise<CountedFeatureCollection> {
-  const ids = [
-    ...new Set(
-      rows.flatMap((row) =>
-        typeof row.segment_id === "string" && row.segment_id
-          ? [row.segment_id]
-          : [],
-      ),
-    ),
-  ];
-  if (ids.length === 0) {
-    return {
-      type: "FeatureCollection",
-      features: [],
-      maxCount: 0,
-      representedCount: 0,
-    };
-  }
-
-  const features: Feature<Geometry>[] = [];
-  for (let index = 0; index < ids.length; index += 150) {
-    const query = new URLSearchParams({
-      limit: "2000",
-      offset: "0",
-      segment_ids: ids.slice(index, index + 150).join(","),
-    });
-    const page = await fetchOverlayFeatureCollection(
-      apiBaseUrl,
-      `/streets?${query}`,
-      options,
-    );
-    features.push(...page.features);
-  }
-
-  return joinStreetCounts({ type: "FeatureCollection", features }, rows);
+  throw new Error("Street-block hot spots are not available in this static build.");
 }

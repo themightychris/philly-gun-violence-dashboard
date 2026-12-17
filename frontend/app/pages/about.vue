@@ -118,7 +118,7 @@ useHead({
           <p>
             To report a possible data or documentation error,
             <a
-              href="https://github.com/nickhand/philly-gun-violence-dashboard/issues/new"
+              href="https://github.com/CodeForPhilly/phl-data-commons/issues/new"
               rel="external"
             >open a GitHub issue</a>. Include the affected record or page, a
             short description, and a supporting source when available. GitHub
