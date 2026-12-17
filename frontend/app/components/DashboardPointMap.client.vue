@@ -1626,7 +1626,7 @@ onBeforeUnmount(() => {
         <p>
           {{ statusText }}
           <template v-if="layers.includes('point-locations')">
-            Select a point marker to see its date and nearest-street context.
+            Select a point marker to see its date.
           </template>
         </p>
         <p v-if="boundaryState === 'loading'">
