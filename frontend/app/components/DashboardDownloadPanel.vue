@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import { BOUNDARY_OVERLAYS } from "~/utils/mapOverlays";
 import type { ShootingDownloadOptions } from "~/utils/shootingDownloads";
@@ -10,6 +10,10 @@ const props = defineProps<{
   allRows: ShootingRow[];
   dataBaseUrl: string;
   filteredRows: ShootingRow[];
+  // Overlay ids whose column has values in the published table, and those
+  // whose boundary file is also published (needed for a GeoJSON summary).
+  filledOverlays?: ReadonlySet<string>;
+  mappedOverlays?: ReadonlySet<string>;
 }>();
 
 const dialog = ref<HTMLDialogElement | null>(null);
@@ -32,6 +36,18 @@ const selectedCount = computed(() =>
     ? props.filteredRows.length
     : props.allRows.length,
 );
+// A summary is offered only by an area the published table fills, the same
+// test that decides which overlays the map offers.
+const aggregateOptions = computed(() => {
+  const offered =
+    format.value === "geojson" ? props.mappedOverlays : props.filledOverlays;
+  return BOUNDARY_OVERLAYS.filter(({ id }) => offered?.has(id) ?? false);
+});
+watch(aggregateOptions, (options) => {
+  if (aggregateBy.value && !options.some(({ id }) => id === aggregateBy.value)) {
+    aggregateBy.value = null;
+  }
+});
 const selectedAggregateLabel = computed(
   () =>
     BOUNDARY_OVERLAYS.find((overlay) => overlay.id === aggregateBy.value)
@@ -366,7 +382,7 @@ onBeforeUnmount(cancelPreparation);
             >
               <option :value="null">No aggregation</option>
               <option
-                v-for="overlay in BOUNDARY_OVERLAYS"
+                v-for="overlay in aggregateOptions"
                 :key="overlay.id"
                 :value="overlay.id"
               >

@@ -89,6 +89,9 @@ const mapLayerItems = [
 // column and its boundary file is published, so it appears by itself once the
 // pipeline publishes both.
 const availableOverlays = shallowRef<Set<string>>(new Set());
+// The download panel also offers a CSV summary by an area whose column is
+// filled even when its boundary file is not published.
+const filledOverlays = shallowRef<Set<string>>(new Set());
 const boundaryLayerOptions = computed(() =>
   BOUNDARY_OVERLAYS.filter(({ id }) => availableOverlays.value.has(id)).map(
     ({ id, label }) => ({ label, value: id }),
@@ -103,6 +106,11 @@ async function checkOverlays(): Promise<void> {
       dataBaseUrl,
       BOUNDARY_OVERLAYS.map((overlay) => String(overlay.column)),
     );
+    filledOverlays.value = new Set(
+      BOUNDARY_OVERLAYS.filter(({ column }) => filled.has(String(column))).map(
+        ({ id }) => id,
+      ),
+    );
     const checks = await Promise.all(
       BOUNDARY_OVERLAYS.map(async (overlay) =>
         filled.has(String(overlay.column)) &&
@@ -114,6 +122,7 @@ async function checkOverlays(): Promise<void> {
     availableOverlays.value = new Set(checks.filter((id) => id !== null));
   } catch {
     availableOverlays.value = new Set();
+    filledOverlays.value = new Set();
   }
 }
 
@@ -539,6 +548,8 @@ onBeforeUnmount(() => {
                 :all-rows="records.rows"
                 :data-base-url="dataBaseUrl"
                 :filtered-rows="filteredRows"
+                :filled-overlays="filledOverlays"
+                :mapped-overlays="availableOverlays"
               />
               <button
                 class="civic-legacy-action-button"

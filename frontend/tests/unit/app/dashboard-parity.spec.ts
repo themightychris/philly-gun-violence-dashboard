@@ -424,6 +424,39 @@ describe("legacy data downloads", () => {
     expect(dialog.attributes("open")).toBeUndefined();
   });
 
+  it("offers summaries only by areas the published table fills", async () => {
+    const wrapper = mount(DashboardDownloadPanel, {
+      props: {
+        allRows: shootingRows as ShootingRow[],
+        dataBaseUrl: "https://data.example.test/",
+        filteredRows: shootingRows as ShootingRow[],
+        filledOverlays: new Set(["police-districts", "council-districts"]),
+        mappedOverlays: new Set(["council-districts"]),
+      },
+      global: { components: { CivicIcon } },
+    });
+    const choices = () =>
+      wrapper
+        .findAll("#dashboard-download-aggregate option")
+        .map((option) => option.text());
+
+    expect(choices()).toEqual(["No aggregation", "Council Districts"]);
+    await wrapper.get("#dashboard-download-csv").setValue(true);
+    expect(choices()).toEqual([
+      "No aggregation",
+      "Police Districts",
+      "Council Districts",
+    ]);
+    await wrapper.get("#dashboard-download-aggregate").setValue("police-districts");
+    await wrapper.get("#dashboard-download-geojson").setValue(true);
+    expect(
+      (wrapper.get("#dashboard-download-aggregate").element as HTMLSelectElement)
+        .selectedIndex,
+    ).toBe(0);
+    expect(wrapper.text()).not.toContain("Data will be summarized by");
+    wrapper.unmount();
+  });
+
   it.skip("freezes choices but keeps cancellation available while preparing a download", async () => {
     let releaseFetch!: (response: Response) => void;
     const pendingFetch = new Promise<Response>((resolve) => {
