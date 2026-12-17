@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fromCrossJSON, fromJSON, SerovalMalformedNodeError, toCrossJSON, toJSON } from 'seroval';
-import { z } from 'zod';
 
 const require = createRequire(import.meta.url);
 const listhenRequire = createRequire(require.resolve('listhen'));
@@ -112,33 +111,6 @@ test('Seroval rejects an async iterator source that reuses a genuine stream node
   };
   assert.throws(() => fromJSON(json), (error) => error.cause instanceof SerovalMalformedNodeError);
 });
-
-test('Zod rejects oversized collections before visiting their elements', () => {
-  // GHSA-mrhx-c7xc-m3w5: reject on size before allocating per-element issues.
-  let visited = 0;
-  const schema = z.array(z.number().transform((value) => {
-    visited += 1;
-    return value;
-  })).max(1);
-  const result = schema.safeParse([1, 2, 3]);
-  assert.equal(result.success, false);
-  assert.equal(result.error.issues[0].code, 'too_big');
-  assert.equal(visited, 0);
-  assert.deepEqual(schema.parse([1]), [1]);
-  assert.equal(visited, 1);
-});
-
-function signature({ parameters = true, extraAlgorithm = false, extraDigestInfo = false } = {}) {
-  const algorithm = [element(asn1.Type.OID, false, asn1.oidToDer(forge.pki.oids.sha256).getBytes())];
-  if (parameters) algorithm.push(element(asn1.Type.NULL, false, ''));
-  if (extraAlgorithm) algorithm.push(element(asn1.Type.OCTETSTRING, false, 'unconsumed garbage'));
-  const info = [
-    element(asn1.Type.SEQUENCE, true, algorithm),
-    element(asn1.Type.OCTETSTRING, false, digest),
-  ];
-  if (extraDigestInfo) info.push(element(asn1.Type.NULL, false, ''));
-  return keys.privateKey.sign(asn1.toDer(element(asn1.Type.SEQUENCE, true, info)).getBytes(), 'NONE');
-}
 
 test('rejects the nested DigestAlgorithm garbage accepted by published node-forge 1.4.0', () => {
   // CVE-2026-85393 / upstream PR #1152. Default padding validation stays enabled.

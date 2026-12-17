@@ -21,7 +21,6 @@
   },
   "include": [
     "tests/**/*.ts",
-    "playwright.nuxt.config.ts",
     "vitest.config.ts"
   ]
 }
