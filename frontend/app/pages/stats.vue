@@ -84,8 +84,8 @@ function printCountsByYear() {
 
 const pageTitle = computed(() =>
   stats.value
-    ? `Philadelphia gun violence statistics, ${stats.value.current_year} | Philadelphia Gun Violence Dashboard`
-    : "Philadelphia gun violence statistics | Philadelphia Gun Violence Dashboard",
+    ? `Philadelphia gun violence statistics, ${stats.value.current_year} | Philadelphia Gun Violence Dashboard (demonstration)`
+    : "Philadelphia gun violence statistics | Philadelphia Gun Violence Dashboard (demonstration)",
 );
 
 const description = computed(() => {
@@ -125,7 +125,7 @@ const structuredData = computed(() => {
       description:
         "Annual and year-to-date shooting-victim records from Philadelphia Police Department public data.",
       url: canonicalUrl,
-      ...createDashboardDatasetProvenance(entityIds),
+      ...createDashboardDatasetProvenance(),
       spatialCoverage: "Philadelphia, Pennsylvania",
       temporalCoverage: `${snapshot.minimum_year}-01-01/${snapshot.shootings_data_through}`,
       measurementTechnique: `${siteUrl}/methodology`,

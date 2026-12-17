@@ -16,8 +16,8 @@ const isNotFound = computed(() => Number(props.error.statusCode) === 404);
 useSeoMeta({
   title: () =>
     isNotFound.value
-      ? "Page not found | Philadelphia Gun Violence Dashboard"
-      : "Unable to load page | Philadelphia Gun Violence Dashboard",
+      ? "Page not found | Philadelphia Gun Violence Dashboard (demonstration)"
+      : "Unable to load page | Philadelphia Gun Violence Dashboard (demonstration)",
   description: () =>
     isNotFound.value
       ? "The requested Philadelphia Gun Violence Dashboard page could not be found."
@@ -49,7 +49,7 @@ useSeoMeta({
           </li>
           <li class="usa-button-group__item">
             <NuxtLink class="usa-button usa-button--outline" to="/about">
-              About this project
+              About this demonstration
             </NuxtLink>
           </li>
         </ul>

@@ -1,27 +1,28 @@
 export type StructuredDataNode = Record<string, unknown>;
 
+// This build is a demonstration fork. Its structured data credits Nick Hand as
+// the author of the original dashboard it is based on, and does not name him
+// as the author, maintainer or publisher of this site or its data.
+export const NICK_HAND_URL = "https://www.nickhand.dev/";
 export const NICK_HAND_GITHUB_URL = "https://github.com/nickhand";
-export const OPEN_DATA_PHILLY_URL = "https://opendataphilly.org/";
-export const PPD_HOMICIDE_SOURCE_URL =
-  "https://www.phillypolice.com/crime-data/crime-statistics/";
-export const PPD_ORGANIZATION_URL =
-  "https://www.phila.gov/departments/philadelphia-police-department/";
+export const ORIGINAL_DASHBOARD_URL =
+  "https://www.nickhand.dev/philly-gun-violence-map/";
+export const ORIGINAL_METHODOLOGY_URL = `${ORIGINAL_DASHBOARD_URL}methodology`;
+export const ORIGINAL_REPOSITORY_URL =
+  "https://github.com/nickhand/philly-gun-violence-dashboard";
+export const PHL_DATA_COMMONS_URL =
+  "https://github.com/CodeForPhilly/phl-data-commons";
 export const PPD_SHOOTING_SOURCE_URL =
   "https://opendataphilly.org/datasets/shooting-victims/";
-export const UJS_CASE_SEARCH_URL =
-  "https://ujsportal.pacourts.us/CaseSearch";
+
+export const SITE_NAME = "Philadelphia Gun Violence Dashboard (demonstration)";
 
 export interface DashboardEntityIds {
   aboutPage: string;
-  courtSourcePage: string;
   dataPage: string;
   dashboardDataset: string;
-  homicideSourceDataset: string;
   methodologyPage: string;
-  openDataCatalog: string;
-  person: string;
-  policeDepartment: string;
-  profileUrl: string;
+  originalAuthor: string;
   shootingSourceDataset: string;
   siteUrl: string;
   statsDataset: string;
@@ -31,35 +32,18 @@ export interface DashboardEntityIds {
 
 export function getDashboardEntityIds(value: string): DashboardEntityIds {
   const siteUrl = value.replace(/\/+$/, "");
-  const profileUrl = new URL("/", siteUrl).href;
 
   return {
     aboutPage: `${siteUrl}/about#webpage`,
-    courtSourcePage: `${UJS_CASE_SEARCH_URL}#webpage`,
     dataPage: `${siteUrl}/data#webpage`,
     dashboardDataset: `${siteUrl}/data#dataset`,
-    homicideSourceDataset: `${PPD_HOMICIDE_SOURCE_URL}#dataset`,
     methodologyPage: `${siteUrl}/methodology#webpage`,
-    openDataCatalog: `${OPEN_DATA_PHILLY_URL}#catalog`,
-    person: `${profileUrl}#person`,
-    policeDepartment: `${PPD_ORGANIZATION_URL}#organization`,
-    profileUrl,
+    originalAuthor: `${NICK_HAND_URL}#person`,
     shootingSourceDataset: `${PPD_SHOOTING_SOURCE_URL}#dataset`,
     siteUrl,
     statsDataset: `${siteUrl}/stats#dataset`,
     statsPage: `${siteUrl}/stats#webpage`,
     website: `${siteUrl}#website`,
-  };
-}
-
-export function createCourtSourceEntity(
-  ids: DashboardEntityIds,
-): StructuredDataNode {
-  return {
-    "@type": "WebPage",
-    "@id": ids.courtSourcePage,
-    name: "Pennsylvania Unified Judicial System public case search",
-    url: UJS_CASE_SEARCH_URL,
   };
 }
 
@@ -69,37 +53,36 @@ export function createDashboardIdentityEntities(
   return [
     {
       "@type": "Person",
-      "@id": ids.person,
+      "@id": ids.originalAuthor,
       name: "Nick Hand",
-      url: ids.profileUrl,
+      url: NICK_HAND_URL,
       sameAs: [NICK_HAND_GITHUB_URL],
     },
     {
       "@type": "WebSite",
       "@id": ids.website,
-      name: "Philadelphia Gun Violence Dashboard",
+      name: SITE_NAME,
       url: ids.siteUrl,
       description:
-        "An independently maintained dashboard for exploring and downloading public Philadelphia shooting-victim records.",
+        "A demonstration fork of Nick Hand's Philadelphia Gun Violence Dashboard that runs as a static site on data published by Philly Data Commons. It is not the official dashboard.",
       inLanguage: "en-US",
       isAccessibleForFree: true,
-      creator: { "@id": ids.person },
-      maintainer: { "@id": ids.person },
-      publisher: { "@id": ids.person },
+      isBasedOn: [
+        {
+          "@type": "WebSite",
+          name: "Philadelphia Gun Violence Dashboard",
+          url: ORIGINAL_DASHBOARD_URL,
+          author: { "@id": ids.originalAuthor },
+        },
+        {
+          "@type": "SoftwareSourceCode",
+          codeRepository: ORIGINAL_REPOSITORY_URL,
+          author: { "@id": ids.originalAuthor },
+          license: "https://opensource.org/license/mit",
+        },
+      ],
     },
   ];
-}
-
-export function createDashboardPersonEntity(
-  ids: DashboardEntityIds,
-): StructuredDataNode {
-  return {
-    "@type": "Person",
-    "@id": ids.person,
-    name: "Nick Hand",
-    url: ids.profileUrl,
-    sameAs: [NICK_HAND_GITHUB_URL],
-  };
 }
 
 export function createDashboardPageProvenance(
@@ -107,23 +90,16 @@ export function createDashboardPageProvenance(
 ): StructuredDataNode {
   return {
     isPartOf: { "@id": ids.website },
-    author: { "@id": ids.person },
-    publisher: { "@id": ids.person },
     inLanguage: "en-US",
   };
 }
 
-export function createDashboardDatasetProvenance(
-  ids: DashboardEntityIds,
-): StructuredDataNode {
+export function createDashboardDatasetProvenance(): StructuredDataNode {
   return {
-    creator: createDashboardPersonEntity(ids),
-    maintainer: { "@id": ids.person },
-    publisher: createDashboardPersonEntity(ids),
-    license: {
-      "@type": "CreativeWork",
-      name: "Licensing and terms for dashboard data",
-      url: `${ids.siteUrl}/data#terms-methods`,
+    publisher: {
+      "@type": "Project",
+      name: "Philly Data Commons",
+      url: PHL_DATA_COMMONS_URL,
     },
   };
 }

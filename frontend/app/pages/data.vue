@@ -7,7 +7,7 @@ const tables = [
     name: "philly_gun_violence_dashboard_shootings",
     path: DASHBOARD_TABLES.shootings,
     description:
-      "One row per person shot since 2015, with the same fields as the original dashboard's records: date, outcome, sex, race and ethnicity, age group, location, and the council district, police district, ZIP Code, neighborhood, school catchment and state House and Senate district that contain the point.",
+      "One row per person shot, with the same fields as the original dashboard's records: date, outcome, sex, race and ethnicity, age group, location, council district and police district. The original's ZIP Code, neighborhood, school catchment, state House and Senate district, street, block and court-search columns are present but empty.",
   },
   {
     name: "philly_gun_violence_dashboard_stats",
@@ -17,10 +17,17 @@ const tables = [
   },
 ];
 
+const title = "Data | Philadelphia Gun Violence Dashboard (demonstration)";
+const description =
+  "The published tables this demonstration build of the dashboard reads.";
+
 useSeoMeta({
-  title: "Data | Philadelphia Gun Violence Dashboard (demonstration)",
-  description:
-    "The published tables this demonstration build of the dashboard reads.",
+  title,
+  description,
+  ogTitle: title,
+  ogDescription: description,
+  twitterTitle: title,
+  twitterDescription: description,
 });
 </script>
 

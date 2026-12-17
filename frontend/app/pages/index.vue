@@ -122,19 +122,20 @@ function changeYear(event: Event): void {
   });
 }
 
+const title = "Philadelphia Gun Violence Dashboard (demonstration)";
 const description =
-  "Explore an interactive map and current data on fatal and nonfatal shooting victims in Philadelphia.";
+  "A demonstration build of the Philadelphia Gun Violence Dashboard: an interactive map of fatal and nonfatal shooting victims in Philadelphia, from open data.";
 
 useSeoMeta({
-  title: "Philadelphia Gun Violence Dashboard | Interactive Shootings Map & Data",
+  title: "Explore | Philadelphia Gun Violence Dashboard (demonstration)",
   description,
   ogType: "website",
-  ogTitle: "Philadelphia Gun Violence Dashboard",
+  ogTitle: title,
   ogDescription: description,
   ogUrl: canonicalUrl,
   ogImage: `${siteUrl}/og-image.png`,
   twitterCard: "summary_large_image",
-  twitterTitle: "Philadelphia Gun Violence Dashboard",
+  twitterTitle: title,
   twitterDescription: description,
   twitterImage: `${siteUrl}/og-image.png`,
 });
@@ -148,7 +149,7 @@ useHead(() => ({
         "@context": "https://schema.org",
         "@type": "WebPage",
         "@id": `${canonicalUrl}#webpage`,
-        name: "Philadelphia Gun Violence Dashboard",
+        name: title,
         url: canonicalUrl,
         description,
         ...createDashboardPageProvenance(entityIds),

@@ -103,7 +103,7 @@ describe("CivicSiteHeader", () => {
 });
 
 describe("CivicSiteFooter", () => {
-  it("exposes concise project-navigation, source-code, and author links", () => {
+  it("links the demonstration's pages, its source and the official dashboard", () => {
     const wrapper = track(
       mount(CivicSiteFooter, {
         global: { stubs: { NuxtLink: NuxtLinkStub } },
@@ -114,20 +114,20 @@ describe("CivicSiteFooter", () => {
       .findAll("a");
 
     expect(links.map((link) => link.text())).toEqual([
-      "Data sources",
+      "Data",
       "Methodology",
-      "Corrections",
-      "Source code",
-      "Built by Nick Hand",
+      "About this demonstration",
+      "Source code of this fork",
+      "Official dashboard by Nick Hand",
     ]);
     expect(links.map((link) => link.attributes("href"))).toEqual([
-      "/data#source-records",
+      "/data",
       "/methodology",
-      "/about#corrections",
-      "https://github.com/nickhand/philly-gun-violence-dashboard",
-      "https://www.nickhand.dev/",
+      "/about",
+      "https://github.com/themightychris/philly-gun-violence-dashboard/tree/static-duckdb",
+      "https://www.nickhand.dev/philly-gun-violence-map/",
     ]);
     expect(links[3].attributes("rel")).toBe("external");
-    expect(links[4].attributes("rel")).toBe("external author");
+    expect(links[4].attributes("rel")).toBe("external");
   });
 });
