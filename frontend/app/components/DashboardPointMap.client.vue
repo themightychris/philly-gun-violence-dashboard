@@ -811,10 +811,13 @@ async function installCityBoundary(
       id: "city-limits-line",
       type: "line",
       source: "city-limits",
+      // The original drew a white outline on a dark basemap. This build uses
+      // the light OpenFreeMap Positron basemap, where white disappears among
+      // the roads, so the outline is drawn in the site's dark theme color.
       paint: {
-        "line-color": "#ffffff",
-        "line-opacity": 0.9,
-        "line-width": 3,
+        "line-color": "#353d42",
+        "line-opacity": 0.8,
+        "line-width": 2.5,
       },
     });
     cityState.value = "ready";
