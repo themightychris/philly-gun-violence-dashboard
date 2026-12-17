@@ -101,7 +101,7 @@ const boundaryLayerOptions = computed(() =>
 async function checkOverlays(): Promise<void> {
   try {
     const db = await import("~/utils/shootingsDb");
-    const { boundaryIsPublished } = await import("~/utils/mapOverlays");
+    const { mappedOverlayIds } = await import("~/utils/mapOverlays");
     const filled = await db.loadFilledColumns(
       dataBaseUrl,
       BOUNDARY_OVERLAYS.map((overlay) => String(overlay.column)),
@@ -111,15 +111,7 @@ async function checkOverlays(): Promise<void> {
         ({ id }) => id,
       ),
     );
-    const checks = await Promise.all(
-      BOUNDARY_OVERLAYS.map(async (overlay) =>
-        filled.has(String(overlay.column)) &&
-        (await boundaryIsPublished(dataBaseUrl, overlay.dataset))
-          ? overlay.id
-          : null,
-      ),
-    );
-    availableOverlays.value = new Set(checks.filter((id) => id !== null));
+    availableOverlays.value = await mappedOverlayIds(dataBaseUrl, filled);
   } catch {
     availableOverlays.value = new Set();
     filledOverlays.value = new Set();

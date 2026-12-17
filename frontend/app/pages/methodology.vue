@@ -6,11 +6,31 @@ import {
   PHL_DATA_COMMONS_URL,
   PPD_SHOOTING_SOURCE_URL,
 } from "~/utils/structuredData";
+import { BOUNDARY_OVERLAYS } from "~/utils/mapOverlays";
 
 const { canonicalBaseUrl } = useRuntimeConfig().public;
 const siteUrl = String(canonicalBaseUrl).replace(/\/$/, "");
 const canonicalUrl = `${siteUrl}/methodology`;
 const entityIds = getDashboardEntityIds(siteUrl);
+const dataBaseUrl = useDataBaseUrl();
+
+// The map areas listed here come from the same check the map uses to offer an
+// overlay, run in the browser, so the list follows the published data.
+const mapAreas = ref<string[] | null>(null);
+const showsNeighborhoods = computed(
+  () => mapAreas.value?.includes("Neighborhoods") ?? false,
+);
+onMounted(async () => {
+  try {
+    const { loadMappedOverlayIds } = await import("~/utils/mapOverlays");
+    const ids = await loadMappedOverlayIds(dataBaseUrl);
+    mapAreas.value = BOUNDARY_OVERLAYS.filter(({ id }) => ids.has(id)).map(
+      ({ label }) => label,
+    );
+  } catch {
+    mapAreas.value = null;
+  }
+});
 const martUrl = `${PHL_DATA_COMMONS_URL}/blob/develop/dbt/models/marts/philly_gun_violence_dashboard_shootings.sql`;
 const title = "Methodology | Philadelphia Gun Violence Dashboard (demonstration)";
 const description =
@@ -110,18 +130,29 @@ useHead(() => ({
             </li>
             <li>
               Locations come from the source, which places each shooting at the
-              block rather than the exact address. Records without a location
-              stay in the totals and downloads but do not appear on the map.
+              block rather than the exact address. A location outside the city
+              limits is dropped. Records without a location stay in the totals
+              and downloads but do not appear on the map.
             </li>
             <li>
-              The City Council district (2024 boundaries) is the one whose area
-              contains the point. The police district is the one the source
-              assigns.
+              Each location is placed in the area that contains it in each of
+              these boundary sets: City Council districts (2024), police
+              districts, ZIP Codes, elementary school catchments, Pennsylvania
+              House and Senate districts (2022), and the 49 neighborhood areas
+              the City hosts for the original dashboard. A point on a shared
+              boundary is counted in one area only.
             </li>
           </ul>
-          <p>
-            Council districts are the only map area for now. Other areas appear
-            when their boundaries are published.
+          <p v-if="mapAreas && mapAreas.length > 0" data-map-areas>
+            Areas the map offers now: {{ mapAreas.join(", ") }}.
+            <template v-if="showsNeighborhoods">
+              The neighborhood areas are coarser than the 158 neighborhoods on
+              OpenDataPhilly.
+            </template>
+          </p>
+          <p v-else>
+            The map offers an area when the published table fills its column
+            and its boundaries are published.
           </p>
         </section>
 
@@ -148,8 +179,8 @@ useHead(() => ({
             <li>Court-search results.</li>
             <li>Street names and block numbers.</li>
             <li>
-              Coordinate backfill: a record with a missing location is not
-              filled in from other police records.
+              Coordinate backfill: a location that is missing or outside the
+              city limits is not filled in from other police records.
             </li>
           </ul>
           <p>

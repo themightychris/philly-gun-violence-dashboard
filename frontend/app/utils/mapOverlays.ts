@@ -6,7 +6,7 @@ import type {
 } from "geojson";
 
 import type { BoundaryMapLayerId } from "./mapLayers";
-import { dataUrl, readParquetObjects } from "./lake";
+import { DASHBOARD_TABLES, dataUrl, readParquetObjects } from "./lake";
 import type { ShootingRow } from "./shootingRecords";
 
 export interface BoundaryOverlayConfig {
@@ -154,6 +154,47 @@ export async function boundaryIsPublished(
   } catch {
     return false;
   }
+}
+
+/**
+ * The overlays the map offers: those whose column the published shootings
+ * table fills (given as column names) and whose boundary file is published.
+ * The explorer, the download panel and the methodology page all use this test,
+ * so what they say about areas cannot disagree with the data.
+ */
+export async function mappedOverlayIds(
+  dataBaseUrl: string,
+  filledColumns: ReadonlySet<string>,
+): Promise<Set<BoundaryMapLayerId>> {
+  const checks = await Promise.all(
+    BOUNDARY_OVERLAYS.map(async (overlay) =>
+      filledColumns.has(String(overlay.column)) &&
+      (await boundaryIsPublished(dataBaseUrl, overlay.dataset))
+        ? overlay.id
+        : null,
+    ),
+  );
+  return new Set(checks.filter((id) => id !== null));
+}
+
+/**
+ * The same test for a page that does not load DuckDB: the area columns are
+ * read from the shootings table with hyparquet and checked for any value.
+ */
+export async function loadMappedOverlayIds(
+  dataBaseUrl: string,
+): Promise<Set<BoundaryMapLayerId>> {
+  const columns = BOUNDARY_OVERLAYS.map((overlay) => String(overlay.column));
+  const rows = await readParquetObjects(
+    dataUrl(dataBaseUrl, DASHBOARD_TABLES.shootings),
+    { columns },
+  );
+  const filled = new Set(
+    columns.filter((column) =>
+      rows.some((row) => row[column] !== null && row[column] !== undefined && row[column] !== ""),
+    ),
+  );
+  return mappedOverlayIds(dataBaseUrl, filled);
 }
 
 /**
