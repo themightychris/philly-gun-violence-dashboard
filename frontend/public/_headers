@@ -1,3 +1,0 @@
-/assets/*
-  Access-Control-Allow-Origin: https://www.nickhand.dev
-  Access-Control-Allow-Methods: GET, OPTIONS
